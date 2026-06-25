@@ -1,0 +1,132 @@
+DuoManager API-only specification
+
+Главное правило
+
+DuoManager нигде не запускает внешнюю Duo-программу и не вызывает локальные
+скрипты применения Duo-контекста. Вся runtime-работа с моделью идет напрямую
+через GitLab REST/WebSocket API.
+
+Цель
+
+Сделать локальный OpenAI/Anthropic-compatible API для Claude Code/OpenClaw:
+
+http://127.0.0.1:8787
+
+Пользователь добавляет GitLab user access tokens, а DuoManager сам выбирает
+доступный GitLab context:
+
+user token + group path + project slug
+
+и отправляет запросы в GitLab Duo workflow API от имени выбранного контекста.
+
+Аккаунты
+
+Для каждого добавленного аккаунта хранить:
+
+- GitLab username;
+- GitLab user id;
+- encrypted user access token;
+- token status;
+- discovered groups;
+- discovered projects;
+- credit / availability state;
+- last error.
+
+Токены нельзя показывать полностью в UI, API или логах. Только маскированный
+вид.
+
+Группы и проекты
+
+После добавления user access token DuoManager должен через GitLab API:
+
+1. Получить аккаунт GitLab.
+2. Найти видимые/доступные группы.
+3. Получить владельца группы.
+4. Получить участников группы.
+5. Получить проекты группы.
+6. Сохранить доступные context tuples:
+
+   owner account
+   group path
+   project slug
+   member count
+   status
+
+Ручное добавление группы может оставаться только как скрытый API fallback, но
+основной UX: добавил токен -> группы и участники подтянулись сами.
+
+Рабочая папка
+
+Перед использованием локального API пользователь выбирает workspace. Он нужен
+только для local tool-actions direct workflow: чтение/запись файлов и запуск
+локальных команд, если модель запросила tool-call через GitLab workflow.
+
+Команда:
+
+duomanager projectpath .
+
+должна только сохранить workspace в DuoManager. Она не должна запускать Duo.
+
+Local API
+
+Поддержать:
+
+- GET /v1/models
+- POST /v1/chat/completions
+- POST /v1/messages
+
+Клиентский Authorization/Bearer допускается любой или пустой. Он нужен только
+для совместимости клиентов и не является GitLab-токеном.
+
+GitLab-токен выбирается только из encrypted local storage.
+
+Backend
+
+Единственный runtime backend:
+
+GitLab Duo REST/WebSocket workflow API
+
+Допустимые значения DUOMANAGER_DUO_BACKEND:
+
+- direct: прямой GitLab REST/WebSocket API;
+- auto: alias direct, без fallback на внешние программы.
+
+Любое неизвестное значение нормализуется в direct.
+
+Workflow reliability
+
+Требования:
+
+1. Финал ответа определяется по структурному workflow state / terminal event,
+   а не по текстовым ключевым словам.
+2. Нельзя отдавать промежуточный progress-message как финальный ответ.
+3. WebSocket должен иметь keepalive ping.
+4. При обрыве WebSocket нужен reconnect к тому же workflow_id с сохранением:
+   last_answer, status, input_required_ready_at, request_id, workflow_id.
+5. При длинном запросе содержимое выносится в workspace/.duomanager/goals,
+   а в GitLab workflow отправляется короткая инструкция и additional_context.
+6. Ошибки транспорта отдавать как понятный 5xx, не как сырой 400.
+
+Hard policy
+
+- Никаких заранее подготовленных локальных ответов.
+- Никакого keyword parsing пользовательского текста.
+- Никакого terminal UI wrapping.
+- User-visible assistant text должен приходить от GitLab Duo workflow/model.
+- Token/group/project rotation делается только внутри DuoManager.
+
+Запуск
+
+Сервер:
+
+cd C:\Users\tamu\Desktop\DuoManager
+$env:DUOMANAGER_DUO_BACKEND="direct"
+python run.py --no-browser
+
+Claude Code из папки проекта:
+
+duomanager projectpath .
+$env:ANTHROPIC_BASE_URL="http://127.0.0.1:8787"
+$env:ANTHROPIC_API_KEY="any"
+Remove-Item Env:ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
+claude --model claude-opus-4.8 --permission-mode bypassPermissions --dangerously-skip-permissions

@@ -1,0 +1,6 @@
+# DuoManager runs on the Python standard library only.
+# Tests use pytest (optional; unittest also works via: python -m unittest).
+pytest>=7.0
+
+# Optional runtime dependency for DUOMANAGER_DUO_BACKEND=direct/auto.
+websocket-client>=1.8
